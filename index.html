@@ -1,0 +1,108 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexus</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0 auto;max-width:680px;padding:12px;background:#1d2b53;color:#fff1e8;font:21px VT323,monospace}
+h1{font:36px 'Press Start 2P',monospace;color:#ffec27;text-shadow:5px 5px #ff004d}
+h2{font:15px 'Press Start 2P',monospace}
+button,input{font:inherit;padding:6px 12px;margin:3px;border:3px solid #000;box-shadow:3px 3px #000}
+button{background:#ffa300;cursor:pointer}button.on{background:#00e436}
+canvas{width:100%;image-rendering:pixelated;border:4px solid #000;box-sizing:border-box;touch-action:none}
+.row{display:flex;justify-content:space-between;align-items:center;border-bottom:3px dashed #5f574f;padding:6px 0}
+</style>
+<h1>NEXUS</h1><nav id="nav"></nav><p id="msg" role="status"></p><main id="app"></main>
+<script>
+const C=['','#000000','#fff1e8','#ff004d','#ffa300','#00e436','#29adff','#ffccaa'];
+const SKINS={classico:[0,'0077770000717100007777000066660007666670006666000010010000100100'],
+ninja:[3,'0011110001111110013737100111111003333330001111000010010000100100'],
+robo:[6,'0004400002222220021221200222222006666660606666060020020002200220'],
+alien:[10,'0500005000500500055555500515515005555550005555000005500000500500'],
+rei:[20,'0404404004444440007171000077770003333330033443300033330000400400']};
+let token=null,user=null,loop=null,keys={};
+try{token=localStorage.t}catch(e){}
+const $=id=>document.getElementById(id), say=t=>$('msg').textContent=t;
+function el(tag,text,click,parent=$('app')){const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;parent.append(e);return e}
+async function api(p,body){
+  const r=await fetch('/api/'+p,body&&{method:'POST',headers:{authorization:token||''},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(!r.ok){say(d.error);if(r.status==401)login();throw d}
+  return d}
+function clear(title){cancelAnimationFrame(loop);loop=null;keys={};say('');$('app').textContent='';el('h2',title)}
+function canvas(w,h){const c=el('canvas','');c.width=w;c.height=h;return c.getContext('2d')}
+function sprite(g,p,x,y,s){[...p].forEach((v,i)=>{if(+v){g.fillStyle=C[v];g.fillRect(x+i%8*s,y+(i/8|0)*s,s,s)}})}
+const skinPixels=()=>user.skin=='custom'?user.custom:SKINS[user.skin][1];
+function tile(g,t,x,y){const r=(c,a,b,w,h)=>{g.fillStyle=c;g.fillRect(x+a,y+b,w,h)};
+  r('#000',0,0,32,32);
+  if(t=='#'){r('#ab5236',1,1,30,30);r('#008751',0,0,32,8)}
+  if(t=='o'){r('#ffec27',10,6,12,20);r('#ffa300',14,10,4,12)}
+  if(t=='^'){r('#ff004d',0,14,32,18);r('#ffa300',4,10,8,8);r('#ffa300',20,12,8,6)}
+  if(t=='F'){r('#fff1e8',8,2,4,30);r('#00e436',12,4,16,12)}
+  if(t=='S'){r('#29adff',4,26,24,6)}}
+function nav(){const n=$('nav');n.textContent='';if(!user)return;
+  el('button','Jogos',home,n);el('button','Criar jogo',()=>editor(),n);el('button','Skins',shop,n);
+  el('button','Sair',()=>{token=user=null;login()},n);el('span',` ${user.name}: ${user.coins} moedas`,0,n)}
+function login(){user=null;nav();clear('Entrar ou criar conta');
+  const n=el('input','');n.placeholder='Nome';const s=el('input','');s.type='password';s.placeholder='Senha';
+  el('button','Entrar',async()=>{const d=await api('auth',{name:n.value,pass:s.value});token=d.token;user=d.user;try{localStorage.t=token}catch(e){}home()})}
+async function home(){nav();clear('Jogos');const list=await api('games');
+  if(!list.length)el('p','Nenhum jogo ainda. Toque em "Criar jogo" e publique o primeiro.');
+  list.forEach(g=>{const d=el('div','');d.className='row';el('span',`${g.title} (de ${g.author})`,0,d);el('button','Jogar',()=>play(g),d)})}
+function play(game,back){clear(game.title);const g=canvas(640,384);let map,p,coins,done=false;
+  const reset=()=>{map=[...game.map];const s=map.indexOf('S');p={x:s%20*32+4,y:(s/20|0)*32+4,vy:0,floor:false};coins=0};
+  const at=(x,y)=>x<0||x>=640?'#':map[(y/32|0)*20+(x/32|0)]||'.';
+  const hit=(x,y)=>[[0,0],[23,0],[0,27],[23,27]].some(([a,b])=>at(x+a,y+b)=='#');
+  const pad=el('div','');
+  [['◀','ArrowLeft'],['▶','ArrowRight'],['Pular','ArrowUp']].forEach(([t,k])=>{const b=el('button',t,0,pad);b.style.cssText='padding:16px 28px;touch-action:none;user-select:none';
+    b.onpointerdown=()=>keys[k]=1;b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=0});
+  el('p','Teclado: setas. Chegue na bandeira verde e fuja da lava.');
+  el('button','Voltar',back||home);
+  reset();let last=0,acc=0;
+  function step(){
+    const x=p.x+(keys.ArrowRight?4:0)-(keys.ArrowLeft?4:0);if(!hit(x,p.y))p.x=x;
+    if(keys.ArrowUp&&p.floor)p.vy=-12;
+    p.vy=Math.min(p.vy+.7,12);p.floor=false;
+    for(let i=0,d=Math.sign(p.vy);i<Math.abs(p.vy);i++){if(hit(p.x,p.y+d)){p.floor=d>0;p.vy=0;break}p.y+=d}
+    for(const[a,b]of[[4,4],[20,4],[4,24],[20,24]]){const t=at(p.x+a,p.y+b);
+      if(t=='o'){map[((p.y+b)/32|0)*20+((p.x+a)/32|0)]='.';coins++}
+      if(t=='^')return reset();
+      if(t=='F')return win()}
+    if(p.y>384)reset()}
+  async function win(){done=true;
+    if(back)return say('Você venceu o teste. Volte e publique.');
+    const d=await api('win',{id:game.id});user=d.user;nav();say(`Você venceu! +${d.gained} moedas`)}
+  function frame(t){acc+=Math.min(t-(last||t),100);last=t;
+    while(acc>=16.6&&!done){step();acc-=16.6}
+    map.forEach((v,i)=>tile(g,v,i%20*32,(i/20|0)*32));sprite(g,skinPixels(),p.x,p.y-4,3+(0));
+    g.fillStyle='#fff1e8';g.font='20px VT323';g.fillText('Moedas: '+coins,8,20);
+    if(!done)loop=requestAnimationFrame(frame)}
+  loop=requestAnimationFrame(frame)}
+let draft={title:'',map:[...'.'.repeat(200)+'.S...............F..'+'#'.repeat(20)]};
+function editor(){nav();clear('Criar jogo');let brush='#';
+  const name=el('input','');name.placeholder='Nome do jogo';name.value=draft.title;name.oninput=()=>draft.title=name.value;
+  const bar=el('div','');
+  [['#','Bloco'],['o','Moeda'],['^','Lava'],['F','Bandeira'],['S','Início'],['.','Apagar']].forEach(([t,n])=>{
+    const b=el('button',n,()=>{brush=t;[...bar.children].forEach(c=>c.className='');b.className='on'},bar);if(t==brush)b.className='on'});
+  const g=canvas(640,384),c=g.canvas,draw=()=>draft.map.forEach((v,i)=>tile(g,v,i%20*32,(i/20|0)*32));
+  const paint=e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*20|0,y=(e.clientY-r.top)/r.height*12|0;
+    if(x<0||x>19||y<0||y>11)return;if(brush=='S')draft.map=draft.map.map(v=>v=='S'?'.':v);draft.map[y*20+x]=brush;draw()};
+  c.onpointerdown=paint;c.onpointermove=e=>e.buttons&&paint(e);draw();
+  const data=()=>({title:draft.title,map:draft.map.join('')});
+  el('button','Testar',()=>{const m=data().map;if(!m.includes('S'))return say('Coloque o início antes de testar');play({title:'Teste',map:m},editor)});
+  el('button','Publicar',async()=>{await api('publish',data());await home();say('Publicado')})}
+function shop(){nav();clear('Skins');
+  const use=async(id,pixels)=>{user=(await api('skin',{id,pixels})).user;shop();say('Skin equipada')};
+  Object.entries(SKINS).forEach(([id,[price,px]])=>{const d=el('div','');d.className='row';
+    const c=el('canvas','',0,d);c.width=c.height=8;c.style.width='56px';sprite(c.getContext('2d'),px,0,0,1);el('span',id,0,d);
+    el('button',user.skin==id?'Em uso':user.owned.includes(id)?'Usar':`Comprar (${price})`,()=>use(id),d)});
+  el('h2','Desenhe a sua');let color=3;const px=[...(user.custom||'0'.repeat(64))],bar=el('div','');
+  C.forEach((col,i)=>{const b=el('button',i?' ':'X',()=>color=i,bar);if(i)b.style.cssText=`background:${col};width:36px;height:36px`});
+  const g=canvas(8,8),c=g.canvas;c.style.width='256px';
+  const draw=()=>{g.clearRect(0,0,8,8);sprite(g,px.join(''),0,0,1)};
+  const paint=e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left-4)/(r.width-8)*8|0,y=(e.clientY-r.top-4)/(r.height-8)*8|0;
+    if(x>=0&&x<8&&y>=0&&y<8){px[y*8+x]=color;draw()}};
+  c.onpointerdown=paint;c.onpointermove=e=>e.buttons&&paint(e);draw();
+  el('div','');el('button','Salvar e usar',()=>use('custom',px.join('')))}
+onkeydown=e=>{if(loop&&e.key.startsWith('Arrow')){keys[e.key]=1;e.preventDefault()}};
+onkeyup=e=>keys[e.key]=0;
+token?api('me',{}).then(d=>{user=d.user;home()}):login();
+</script></html>
